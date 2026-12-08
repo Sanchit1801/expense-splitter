@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Expense splitter</title>
+<meta name="claude:search" content="An expense splitter. Add friends and shared expenses in rupees, then see who owes whom. A simple bill-splitting app with a mint and ink look.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef5f1;--card:#fff;--ink:#14332b;--line:#bcd3c9;--accent:#0b7a5c;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1f1a;--card:#172d26;--ink:#e3f2ec;--line:#35584c;--accent:#5fd3ad;--on:#08231a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1f1a;--card:#172d26;--ink:#e3f2ec;--line:#35584c;--accent:#5fd3ad;--on:#08231a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+section{background:var(--card);border-radius:12px;padding:1rem;margin-bottom:1rem}
+h2{font-size:1.05rem;margin:0 0 .5rem}
+input,select,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:.5rem;background:var(--card);min-width:0}
+button{background:var(--accent);color:var(--on);border:0;cursor:pointer}
+button.x{background:none;color:var(--accent);padding:0 .4rem}
+form{display:grid;gap:.5rem}
+[hidden]{display:none!important}
+.row{display:flex;gap:.5rem}.row input{flex:1}
+ul{list-style:none;margin:.5rem 0 0;padding:0}
+li{display:flex;justify-content:space-between;gap:.5rem;padding:.35rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+label{margin-right:.8rem;display:inline-block}
+#msg{color:var(--accent);margin:.5rem 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Expense splitter</h1>
+<section id="home"><h2>Groups</h2>
+<ul id="groups"></ul>
+<form id="gf" class="row"><input id="gname" placeholder="New group name" aria-label="New group name" maxlength="30" required><button>Create group</button></form></section>
+<div id="detail" hidden>
+<button type="button" class="x" id="back">Back to groups</button>
+<div class="row" id="head" style="align-items:center;margin-bottom:1rem"><h2 id="title" style="margin:0"></h2><button type="button" class="x" id="edit">Edit name</button></div>
+<form id="rf" class="row" style="margin-bottom:1rem" hidden><input id="rname" aria-label="Group name" maxlength="30" required><button>Save name</button></form>
+<section><h2>Friends</h2>
+<form id="pf" class="row"><input id="name" placeholder="Name" aria-label="Name" maxlength="30"><button>Add friend</button></form>
+<ul id="people"></ul><p id="msg" role="status"></p></section>
+<section><h2>New expense</h2>
+<form id="ef">
+<input id="what" placeholder="What was it for?" aria-label="Description" required>
+<input id="amt" type="number" step="0.01" min="0.01" placeholder="Amount (₹)" aria-label="Amount in rupees" required>
+<label>Paid by <select id="payer"></select></label>
+<div>Split equally between (tick none for everyone) <span id="among"></span></div>
+<button>Add expense</button>
+<div id="err" role="status"></div>
+</form>
+<ul id="expenses"></ul></section>
+<section><h2>Who pays whom</h2><ul id="settle"></ul></section>
+<button type="button" class="x" id="del">Delete group</button>
+</div>
+</main>
+<script>
+let db;
+try{db=JSON.parse(localStorage.getItem('groups'))}catch(e){}
+if(!db){
+  let old;try{old=JSON.parse(localStorage.getItem('split'))}catch(e){}
+  db={list:old&&old.people.length?[{name:'Group 1',...old}]:[]};
+}
+let s=null;
+const $=id=>document.getElementById(id);
+const rs=p=>'₹'+(p/100).toFixed(2);
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function item(list,text,remove){
+  const li=el('li','');li.append(el('span',text));
+  if(remove){const b=el('button','Remove');b.className='x';b.type='button';b.onclick=remove;li.append(b)}
+  $(list).append(li);
+}
+function settle(){
+  const bal={};s.people.forEach(p=>bal[p]=0);
+  s.expenses.forEach(e=>{
+    bal[e.payer]+=e.paise;
+    const share=Math.floor(e.paise/e.among.length),extra=e.paise%e.among.length;
+    e.among.forEach((p,i)=>bal[p]-=share+(i<extra?1:0));
+  });
+  const owe=[],get=[];
+  for(const p in bal){if(bal[p]<0)owe.push([p,-bal[p]]);if(bal[p]>0)get.push([p,bal[p]])}
+  const out=[];let i=0,j=0;
+  while(i<owe.length&&j<get.length){
+    const x=Math.min(owe[i][1],get[j][1]);
+    out.push(owe[i][0]+' pays '+get[j][0]+' '+rs(x));
+    owe[i][1]-=x;get[j][1]-=x;
+    if(!owe[i][1])i++;if(!get[j][1])j++;
+  }
+  return out;
+}
+function render(){
+  try{localStorage.setItem('groups',JSON.stringify(db))}catch(e){}
+  $('home').hidden=!!s;$('detail').hidden=!s;
+  $('groups').textContent='';
+  db.list.forEach(g=>{
+    const li=el('li',''),b=el('button',g.name);
+    b.type='button';b.style.flex='1';b.onclick=()=>open_(g);li.append(b);$('groups').append(li);
+  });
+  if(!s)return;
+  $('title').textContent=s.name;$('rname').value=s.name;$('head').hidden=false;$('rf').hidden=true;$('del').textContent='Delete group';
+  ['people','expenses','settle','payer','among'].forEach(id=>$(id).textContent='');
+  s.people.forEach(p=>{
+    item('people',p,()=>{
+      if(s.expenses.some(e=>e.payer===p||e.among.includes(p))){$('msg').textContent='Remove the expenses that include '+p+' first.';return}
+      s.people=s.people.filter(q=>q!==p);$('msg').textContent='';render();
+    });
+    $('payer').append(el('option',p));
+    const l=el('label',' '+p),c=document.createElement('input');
+    c.type='checkbox';c.value=p;l.prepend(c);$('among').append(l);
+  });
+  s.expenses.forEach((e,i)=>item('expenses',e.what+': '+rs(e.paise)+', paid fully by '+e.payer+(e.among.length===1&&e.among[0]===e.payer?'':', split between '+(e.among.length===s.people.length?'everyone':e.among.join(', '))),()=>{s.expenses.splice(i,1);render()}));
+  const out=settle();
+  out.forEach(t=>item('settle',t));
+  if(!out.length)item('settle',s.expenses.length?'Everyone is settled up.':'Add friends and an expense to see this.');
+}
+function open_(g){s=g;$('msg').textContent='';$('err').textContent='';$('ef').reset();$('name').value='';render();scrollTo(0,0)}
+$('back').onclick=()=>open_(null);
+$('gf').onsubmit=e=>{
+  e.preventDefault();const n=$('gname').value.trim();
+  if(!n)return;
+  const g={name:n,people:[],expenses:[]};db.list.push(g);e.target.reset();open_(g);
+};
+$('del').onclick=()=>{
+  if($('del').textContent==='Delete group'){$('del').textContent='Tap again to delete '+s.name;return}
+  db.list.splice(db.list.indexOf(s),1);open_(null);
+};
+$('edit').onclick=()=>{$('head').hidden=true;$('rf').hidden=false;$('rname').focus()};
+$('rf').onsubmit=e=>{
+  e.preventDefault();const n=$('rname').value.trim();
+  if(n){s.name=n;render()}
+};
+$('pf').onsubmit=e=>{
+  e.preventDefault();const n=$('name').value.trim();
+  if(!n)return;
+  if(s.people.some(p=>p.toLowerCase()===n.toLowerCase())){$('msg').textContent=n+' is already added.';return}
+  s.people.push(n);$('name').value='';$('msg').textContent='';render();
+};
+$('ef').onsubmit=e=>{
+  e.preventDefault();
+  const ticked=[...$('among').querySelectorAll('input:checked')].map(c=>c.value);
+  const among=ticked.length?ticked:[...s.people];
+  const paise=Math.round(Number($('amt').value)*100);
+  if(!s.people.length||!(paise>0)){$('err').textContent='Add at least one friend and enter an amount above zero.';return}
+  s.expenses.push({what:$('what').value.trim(),paise,payer:$('payer').value,among});
+  $('err').textContent='';e.target.reset();render();
+};
+render();
+</script>
+</body>
+</html>

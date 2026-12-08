@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b7a5c">
 <title>Expense splitter</title>
 <meta name="claude:search" content="An expense splitter. Add friends and shared expenses in rupees, then see who owes whom. A simple bill-splitting app with a mint and ink look.">
 <style>
@@ -144,6 +146,7 @@ $('ef').onsubmit=e=>{
   $('err').textContent='';e.target.reset();render();
 };
 render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
